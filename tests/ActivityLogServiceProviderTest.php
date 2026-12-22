@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Database\Eloquent\Model;
 use KolayBi\ActivityLog\Contracts\ActivityContextProvider;
 use KolayBi\ActivityLog\Contracts\ActivityParameterResolver;
 use KolayBi\ActivityLog\Contracts\NullContextProvider;
@@ -23,9 +24,9 @@ it('binds NullContextProvider when no provider is configured', function () {
 
 it('binds custom context provider when configured', function () {
     $customProvider = new class () implements ActivityContextProvider {
-        public function creatorId(): int|string|null
+        public function creator(): ?Model
         {
-            return 'custom-user';
+            return null;
         }
 
         public function tenantId(): int|string|null
@@ -39,7 +40,7 @@ it('binds custom context provider when configured', function () {
 
     $provider = app(ActivityContextProvider::class);
 
-    expect($provider->creatorId())->toBe('custom-user')
+    expect($provider->creator())->toBeNull()
         ->and($provider->tenantId())->toBe('custom-tenant');
 });
 

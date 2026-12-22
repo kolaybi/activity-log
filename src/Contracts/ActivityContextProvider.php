@@ -2,9 +2,11 @@
 
 namespace KolayBi\ActivityLog\Contracts;
 
+use Illuminate\Database\Eloquent\Model;
+
 interface ActivityContextProvider
 {
-    public function creatorId(): int|string|null;
+    public function creator(): ?Model;
 
     public function tenantId(): int|string|null;
 }
