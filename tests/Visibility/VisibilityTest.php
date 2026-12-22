@@ -152,3 +152,11 @@ it('stacking visibility scopes never widens what renders', function () {
 
     expect($query->visibleTo($this->viewer, 'A')->sole()->entryVariant())->toBe(EntryVariant::SUBJECT);
 });
+
+it('plucks columns from visibility-scoped queries', function () {
+    $this->visibility->types = [TestPost::class];
+    logIn('A', TestPostPublishedActivity::with($this->post));
+
+    expect(Activity::visibleTo($this->viewer, 'A')->pluck('subject_id')->all())->toBe([(string) $this->post->id])
+        ->and(Activity::unrestricted()->pluck('subject_id')->all())->toBe([(string) $this->post->id]);
+});
