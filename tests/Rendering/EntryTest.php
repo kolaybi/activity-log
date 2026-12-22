@@ -173,3 +173,22 @@ it('keeps escaping unless the format is exactly plain', function () {
 
     expect(feedEntry([TestPost::class]))->toContain('[\[Click\]');
 });
+
+it('ignores reserved keys stored in parameter groups', function () {
+    Activity::query()->delete();
+    Activity::create([
+        'tenant_id'    => 'A',
+        'creator_type' => $this->ali->getMorphClass(),
+        'creator_id'   => (string) $this->ali->id,
+        'group'        => 'testing',
+        'type'         => TestPostTaggedActivity::class,
+        'subject_type' => $this->post->getMorphClass(),
+        'subject_id'   => (string) $this->post->id,
+        'target_type'  => $this->tag->getMorphClass(),
+        'target_id'    => $this->tag->id,
+        'parameters'   => ['subject' => [], 'target' => ['creator' => 'Mallory'], 'details' => ['subject_id' => 'LEAKED']],
+    ]);
+    app('translator')->addLines(['activities.' . TestPostTaggedActivity::class . '.target' => ':creator :subject_id'], 'en');
+
+    expect(feedEntry([TestTag::class]))->toBe('Ali :subject_id');
+});

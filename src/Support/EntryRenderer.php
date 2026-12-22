@@ -64,11 +64,11 @@ final class EntryRenderer
         $targetVisible = $visibility->allows($activity->target_type);
         $parameters = $activity->parameters;
 
-        $activityValues = array_merge(
+        $activityValues = Arr::except(array_merge(
             $parameters['details'] ?? [],
             $subjectVisible ? $parameters['subject'] ?? [] : [],
             $targetVisible ? $parameters['target'] ?? [] : [],
-        );
+        ), AbstractActivity::RESERVED_PARAMETERS);
 
         $packageValues = array_filter([
             'creator'    => $this->escape($this->creatorName($activity)),
