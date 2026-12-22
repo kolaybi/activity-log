@@ -5,7 +5,7 @@ Activity timelines for Laravel. Each entry records **who** (creator) did **what*
 ## Requirements
 
 - PHP 8.4+
-- Laravel 12+
+- Laravel 12 or 13
 
 ## Installation
 
@@ -104,6 +104,7 @@ protected function parameters(): array
 ```
 
 - Keys must be unique across the three groups, and `creator`, `subject_id` and `target_id` are reserved. Breaking either rule throws `InvalidActivityException` from `log()`.
+- The creator, subject and target must be saved: a model without a key throws `InvalidActivityException`. A record deleted just before logging is fine, since it still has its key.
 
 Log it:
 
@@ -202,7 +203,7 @@ class MyParameterResolver implements ActivityParameterResolver
 }
 ```
 
-Register the classes in the config, or bind the contracts in a service provider.
+Register the classes in the config, or bind the contracts in a service provider. The package resolves them once per request or queued job (`scoped()`), so they are safe under Octane.
 
 ## Reading feeds
 
@@ -305,7 +306,7 @@ return [
 - Entries are Markdown. With `entry_format` = `markdown`, parameter values and the creator's name are escaped, so a name such as `[Click](https://evil)` cannot become a link. `:subject_id`, `:target_id` and resolver values are not escaped.
 - Build link URLs only from `:subject_id`, `:target_id` and resolver values, never from parameter values.
 - Your Markdown renderer must not allow raw HTML and should allow only `http(s)` links.
-- Return only `entry` and the time from your APIs. Never return `parameters` or subject/target ids: they include hidden parts.
+- Return only `entry` and the time from your APIs. Never return `parameters` or subject/target ids: they include hidden parts. The model hides `parameters`, `subject_*` and `target_*` from `toArray()` / JSON; use `makeVisible()` only in trusted code.
 
 ## Morph maps
 
@@ -333,6 +334,8 @@ Soft-deleting an activity hides it from every feed. It is not erasure: names liv
 | `subject_type`, `subject_id` | string | |
 | `target_type`, `target_id` | string, nullable | |
 | `parameters` | JSON | `{"subject": {}, "target": {}, "details": {}}` |
+
+Indexes: `(tenant, id)`, `(tenant, created_at)`, `(creator_type, creator_id, id)`, `(subject_type, subject_id, id)`, `(target_type, target_id, id)`, `created_at`, `group`, `type`. They serve newest-first feeds per tenant, creator and record, and date ranges.
 
 ## Testing
 

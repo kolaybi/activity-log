@@ -31,6 +31,7 @@ Every creator model must implement `KolayBi\ActivityLog\Contracts\ActivityActor`
 - `parameters()` now holds shared details only, and is optional.
 - Parameter keys must be unique across the three groups; `creator`, `subject_id` and `target_id` are reserved.
 - `by(?Model $actor)` sets the creator explicitly; `by(null)` records the system.
+- The creator, subject and target must be saved models; a model without a key throws `InvalidActivityException`.
 - `queueConnection()` is gone, `createRecord()` is replaced by `persist(string $modelClass, array $attributes, bool $swallowFailures)`, and `toActivityAttributes()` now receives the activity model instance.
 
 ### Reading
@@ -39,6 +40,8 @@ Every creator model must implement `KolayBi\ActivityLog\Contracts\ActivityActor`
 - Implement `KolayBi\ActivityLog\Contracts\ActivityVisibility` and set `visibility` in the config. Without it, `visibleTo()` shows nothing.
 - `entry` may be `null`: skip those entries.
 - `creator()` is now a `MorphTo` relation and includes soft-deleted creators.
+- `parameters`, `subject_*` and `target_*` are hidden from `toArray()` / JSON; call `makeVisible()` where you need them.
+- The context provider, parameter resolver and visibility are resolved once per request or job (`scoped()`), not as singletons.
 - Activities with a target need `full` / `subject` / `target` sentences in `lang/{locale}/activities.php`.
 - Parameter values are Markdown-escaped. Set `entry_format` to `plain` if your app renders entries as plain text.
 
@@ -60,7 +63,7 @@ Every creator model must implement `KolayBi\ActivityLog\Contracts\ActivityActor`
 | — | `target_type` + `target_id` (strings, nullable) |
 | `parameters` (flat) | `parameters` as `{"subject": {}, "target": {}, "details": {}}` |
 
-Add indexes on `(creator_type, creator_id)`, `(subject_type, subject_id)` and `(target_type, target_id)`.
+Add indexes on `(tenant, id)`, `(tenant, created_at)`, `(creator_type, creator_id, id)`, `(subject_type, subject_id, id)`, `(target_type, target_id, id)` and `created_at`.
 
 ### Migrations
 
