@@ -145,3 +145,24 @@ it('does not escape in plain format', function () {
 
     expect(feedEntry([TestPost::class]))->toContain('[[Click](https://evil)]');
 });
+
+it('does not trigger the missing-key handler while choosing a sentence', function () {
+    Exceptions::fake();
+    app('translator')->handleMissingKeysUsing(fn(string $key) => "MISSING[{$key}]");
+    TestPostPublishedActivity::with($this->post)->log();
+
+    expect(feedEntry([TestPost::class]))->toBe("Ali published [Hello](https://app.test/posts/{$this->post->id}).");
+
+    Activity::query()->where('type', TestPostPublishedActivity::class)->delete();
+    app('translator')->addLines(['activities.' . TestPostTaggedActivity::class . '.target' => null], 'en');
+
+    expect(feedEntry([TestTag::class]))->toBeNull();
+    Exceptions::assertReported(MissingEntryTranslationException::class);
+});
+
+it('prefers a plain sentence in the current locale over variants in the fallback locale', function () {
+    app()->setLocale('tr');
+    app('translator')->addLines(['activities.' . TestPostTaggedActivity::class => ':creator etiketledi.'], 'tr');
+
+    expect(feedEntry([TestPost::class, TestTag::class]))->toBe('Ali etiketledi.');
+});

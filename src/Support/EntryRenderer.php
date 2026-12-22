@@ -3,8 +3,8 @@
 namespace KolayBi\ActivityLog\Support;
 
 use BackedEnum;
-use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Support\Arr;
+use Illuminate\Translation\Translator;
 use KolayBi\ActivityLog\AbstractActivity;
 use KolayBi\ActivityLog\Contracts\ActivityActor;
 use KolayBi\ActivityLog\Contracts\ActivityParameterResolver;
@@ -27,27 +27,34 @@ final class EntryRenderer
             return null;
         }
 
-        $key = $this->translationKey($activity->type, $variant);
+        $sentence = $this->findSentence($activity->type, $variant);
 
-        if (null === $key) {
+        if (null === $sentence) {
             report(MissingEntryTranslationException::for($activity->type, $variant, $this->translator->getLocale()));
 
             return null;
         }
 
-        return $this->translator->get($key, $this->replacements($activity));
+        [$key, $locale] = $sentence;
+
+        return $this->translator->get($key, $this->replacements($activity), $locale, false);
     }
 
-    private function translationKey(string $type, EntryVariant $variant): ?string
+    private function findSentence(string $type, EntryVariant $variant): ?array
     {
         $base = "activities.{$type}";
-        $candidates = EntryVariant::FULL === $variant ? ["{$base}.full", $base] : ["{$base}.{$variant->value}"];
+        $keys = EntryVariant::FULL === $variant ? ["{$base}.full", $base] : ["{$base}.{$variant->value}"];
+        $locales = array_unique([$this->translator->getLocale(), $this->translator->getFallback()]);
 
-        return array_find($candidates, function (string $key) {
-            $line = $this->translator->get($key);
+        foreach ($locales as $locale) {
+            foreach ($keys as $key) {
+                if ($this->translator->has($key, $locale, false) && is_string($this->translator->get($key, [], $locale, false))) {
+                    return [$key, $locale];
+                }
+            }
+        }
 
-            return is_string($line) && $line !== $key;
-        });
+        return null;
     }
 
     private function replacements(Activity $activity): array
