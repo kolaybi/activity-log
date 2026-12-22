@@ -215,3 +215,13 @@ it('dispatches on the configured queue connection', function () {
 
     expect(Queue::pushed(CallQueuedClosure::class)->sole()->connection)->toBe('redis');
 });
+
+it('swallows failures on the default queue connection when none is configured', function () {
+    Exceptions::fake();
+    config(['kolaybi.activity-log.queue.connection' => null, 'queue.default' => 'sync']);
+    Schema::drop('activities');
+
+    TestPostPublishedActivity::with($this->post)->log();
+
+    Exceptions::assertReported(QueryException::class);
+});

@@ -42,7 +42,7 @@ abstract class AbstractActivity
     {
         $modelClass = config('kolaybi.activity-log.model');
         $attributes = $this->toActivityAttributes(new $modelClass());
-        $connection = config('kolaybi.activity-log.queue.connection', 'sync');
+        $connection = config('kolaybi.activity-log.queue.connection') ?? config('queue.default');
         $swallowFailures = in_array(config("queue.connections.{$connection}.driver"), self::IN_PROCESS_QUEUE_DRIVERS, true);
 
         return dispatch(static fn() => static::persist($modelClass, $attributes, $swallowFailures))
