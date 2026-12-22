@@ -103,8 +103,9 @@ protected function parameters(): array
 }
 ```
 
-- Keys must be unique across the three groups, and `creator`, `subject_id` and `target_id` are reserved. Breaking either rule throws `InvalidActivityException` from `log()`.
-- The creator, subject and target must be saved: a model without a key throws `InvalidActivityException`. A record deleted just before logging is fine, since it still has its key.
+- Keys must be unique across the three groups, and `creator`, `subject_id` and `target_id` are reserved. Breaking either rule throws `DuplicateParameterKeysException` or `ReservedParameterKeysException` from `log()`.
+- The creator, subject and target must be saved: a model without a key throws `UnsavedRecordException`. A record deleted just before logging is fine, since it still has its key.
+- `CreatorIsNotAnActorException`, `UnsavedRecordException`, `DuplicateParameterKeysException` and `ReservedParameterKeysException` all extend the abstract `InvalidActivityException`, so you can catch them together.
 
 Log it:
 
@@ -152,7 +153,7 @@ class MyContextProvider implements ActivityContextProvider
 
 ### ActivityActor
 
-Every model that can be a creator implements `ActivityActor`; `log()` throws `InvalidActivityException` otherwise.
+Every model that can be a creator implements `ActivityActor`; `log()` throws `CreatorIsNotAnActorException` otherwise.
 
 ```php
 class User extends Authenticatable implements ActivityActor
@@ -225,23 +226,23 @@ foreach ($activities as $activity) {
 
 Every feed starts with one visibility scope:
 
-| Scope | Use |
-|---|---|
-| `visibleTo(Authenticatable $viewer, int\|string $tenantId)` | a viewer's feed in one tenant |
-| `visibleAcrossTenantsTo(Authenticatable $viewer)` | apps without tenants, internal tools that span every tenant |
-| `unrestricted()` | console, admin tooling, tests: everything, in full |
+| Scope                                                       | Use                                                         |
+|-------------------------------------------------------------|-------------------------------------------------------------|
+| `visibleTo(Authenticatable $viewer, int\|string $tenantId)` | a viewer's feed in one tenant                               |
+| `visibleAcrossTenantsTo(Authenticatable $viewer)`           | apps without tenants, internal tools that span every tenant |
+| `unrestricted()`                                            | console, admin tooling, tests: everything, in full          |
 
 Further scopes:
 
-| Scope | Meaning |
-|---|---|
-| `involving(Model $record)` | the record is the subject or the target |
-| `forSubject(Model $record)` / `forTarget(Model $record)` | one side only |
-| `byCreator(?Model $creator)` | `null` → entries by the system |
-| `inGroup(ActivityGroup\|string ...$groups)` / `ofType(string ...$types)` | |
-| `between(?DateTimeInterface $from, ?DateTimeInterface $to)` | inclusive, either bound optional |
-| `forTenant(int\|string $tenantId)` | |
-| `latestFirst()` | newest first, deterministic |
+| Scope                                                                    | Meaning                                 |
+|--------------------------------------------------------------------------|-----------------------------------------|
+| `involving(Model $record)`                                               | the record is the subject or the target |
+| `forSubject(Model $record)` / `forTarget(Model $record)`                 | one side only                           |
+| `byCreator(?Model $creator)`                                             | `null` → entries by the system          |
+| `inGroup(ActivityGroup\|string ...$groups)` / `ofType(string ...$types)` |                                         |
+| `between(?DateTimeInterface $from, ?DateTimeInterface $to)`              | inclusive, either bound optional        |
+| `forTenant(int\|string $tenantId)`                                       |                                         |
+| `latestFirst()`                                                          | newest first, deterministic             |
 
 `creator` is a polymorphic relation that includes soft-deleted creators.
 
@@ -266,12 +267,12 @@ Add your own conditions with `where()`. A top-level `orWhere()` after a visibili
 
 ## Visibility
 
-| Viewer may open the type of… | They see |
-|---|---|
-| subject and target (or subject, when there is no target) | the full sentence |
-| subject only | the subject-only sentence |
-| target only | the target-only sentence |
-| neither | nothing — the entry is not returned |
+| Viewer may open the type of…                             | They see                            |
+|----------------------------------------------------------|-------------------------------------|
+| subject and target (or subject, when there is no target) | the full sentence                   |
+| subject only                                             | the subject-only sentence           |
+| target only                                              | the target-only sentence            |
+| neither                                                  | nothing — the entry is not returned |
 
 The creator's name is always shown. A tenant feed contains only that tenant's entries; entries logged `withoutTenant()` appear only across tenants. `$activity->entry` throws `MissingVisibilityContextException` on an activity that was not loaded through one of the three visibility scopes.
 
@@ -322,18 +323,18 @@ Soft-deleting an activity hides it from every feed. It is not erasure: names liv
 
 ## Database schema
 
-| Column | Type | Notes |
-|---|---|---|
-| `id` | ULID | primary key, generated in `log()` |
-| `created_at`, `updated_at` | timestamp | set in `log()` |
-| `deleted_at` | timestamp, nullable | soft deletes |
-| `tenant_id` | string, nullable | name from `columns.tenant` |
-| `creator_type`, `creator_id` | string, nullable | null = the system |
-| `group` | string | the group enum's value |
-| `type` | string | activity class |
-| `subject_type`, `subject_id` | string | |
-| `target_type`, `target_id` | string, nullable | |
-| `parameters` | JSON | `{"subject": {}, "target": {}, "details": {}}` |
+| Column                       | Type                | Notes                                          |
+|------------------------------|---------------------|------------------------------------------------|
+| `id`                         | ULID                | primary key, generated in `log()`              |
+| `created_at`, `updated_at`   | timestamp           | set in `log()`                                 |
+| `deleted_at`                 | timestamp, nullable | soft deletes                                   |
+| `tenant_id`                  | string, nullable    | name from `columns.tenant`                     |
+| `creator_type`, `creator_id` | string, nullable    | null = the system                              |
+| `group`                      | string              | the group enum's value                         |
+| `type`                       | string              | activity class                                 |
+| `subject_type`, `subject_id` | string              |                                                |
+| `target_type`, `target_id`   | string, nullable    |                                                |
+| `parameters`                 | JSON                | `{"subject": {}, "target": {}, "details": {}}` |
 
 Indexes: `(tenant, id)`, `(tenant, created_at)`, `(creator_type, creator_id, id)`, `(subject_type, subject_id, id)`, `(target_type, target_id, id)`, `created_at`, `group`, `type`. They serve newest-first feeds per tenant, creator and record, and date ranges.
 

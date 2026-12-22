@@ -31,7 +31,7 @@ Every creator model must implement `KolayBi\ActivityLog\Contracts\ActivityActor`
 - `parameters()` now holds shared details only, and is optional.
 - Parameter keys must be unique across the three groups; `creator`, `subject_id` and `target_id` are reserved.
 - `by(?Model $actor)` sets the creator explicitly; `by(null)` records the system.
-- The creator, subject and target must be saved models; a model without a key throws `InvalidActivityException`.
+- The creator, subject and target must be saved models; a model without a key throws `UnsavedRecordException`. All invalid-activity errors extend the abstract `InvalidActivityException`.
 - `queueConnection()` is gone, `createRecord()` is replaced by `persist(string $modelClass, array $attributes, bool $swallowFailures)`, and `toActivityAttributes()` now receives the activity model instance.
 
 ### Reading
@@ -52,16 +52,16 @@ Every creator model must implement `KolayBi\ActivityLog\Contracts\ActivityActor`
 
 ### Schema
 
-| v1 | v2 |
-|---|---|
-| `id` (ULID) | `id` (ULID, generated in `log()`) |
-| `created_at`, `updated_at`, `deleted_at` | unchanged; `created_at` is set in `log()` |
-| `{columns.tenant}` | unchanged |
-| `{columns.creator}` | `creator_type` + `creator_id` (strings, nullable) |
-| `group`, `type` | unchanged |
-| — | `subject_type` + `subject_id` (strings, required) |
-| — | `target_type` + `target_id` (strings, nullable) |
-| `parameters` (flat) | `parameters` as `{"subject": {}, "target": {}, "details": {}}` |
+| v1                                       | v2                                                             |
+|------------------------------------------|----------------------------------------------------------------|
+| `id` (ULID)                              | `id` (ULID, generated in `log()`)                              |
+| `created_at`, `updated_at`, `deleted_at` | unchanged; `created_at` is set in `log()`                      |
+| `{columns.tenant}`                       | unchanged                                                      |
+| `{columns.creator}`                      | `creator_type` + `creator_id` (strings, nullable)              |
+| `group`, `type`                          | unchanged                                                      |
+| —                                        | `subject_type` + `subject_id` (strings, required)              |
+| —                                        | `target_type` + `target_id` (strings, nullable)                |
+| `parameters` (flat)                      | `parameters` as `{"subject": {}, "target": {}, "details": {}}` |
 
 Add indexes on `(tenant, id)`, `(tenant, created_at)`, `(creator_type, creator_id, id)`, `(subject_type, subject_id, id)`, `(target_type, target_id, id)` and `created_at`.
 
