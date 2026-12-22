@@ -78,7 +78,7 @@ final class EntryRenderer
 
         return array_merge(
             Arr::except(($this->resolver)($activity), AbstractActivity::RESERVED_PARAMETERS),
-            array_map($this->escape(...), $this->resolveEnums($activityValues)),
+            array_map($this->escape(...), array_filter($this->resolveEnums($activityValues), fn(mixed $value) => !is_array($value))),
             $packageValues,
         );
     }

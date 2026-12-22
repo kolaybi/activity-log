@@ -192,3 +192,13 @@ it('ignores reserved keys stored in parameter groups', function () {
 
     expect(feedEntry([TestTag::class]))->toBe('Ali :subject_id');
 });
+
+it('drops values it cannot render instead of failing the entry', function () {
+    $activity = Activity::sole();
+    $activity->update(['parameters' => [
+        ...$activity->parameters,
+        'details' => ['status' => ['enum' => 'App\Enums\Removed', 'value' => 'active', 'function' => 'label']],
+    ]]);
+
+    expect(feedEntry([TestPost::class, TestTag::class]))->toStartWith('Ali tagged [Hello]')->toEndWith('as :status.');
+});
