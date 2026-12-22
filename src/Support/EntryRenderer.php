@@ -115,7 +115,7 @@ final class EntryRenderer
 
     private function escape(mixed $value): mixed
     {
-        if (!is_string($value) || 'markdown' !== config('kolaybi.activity-log.entry_format', 'markdown')) {
+        if (!is_string($value) || 'plain' === config('kolaybi.activity-log.entry_format', 'markdown')) {
             return $value;
         }
 

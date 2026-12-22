@@ -166,3 +166,10 @@ it('prefers a plain sentence in the current locale over variants in the fallback
 
     expect(feedEntry([TestPost::class, TestTag::class]))->toBe('Ali etiketledi.');
 });
+
+it('keeps escaping unless the format is exactly plain', function () {
+    config(['kolaybi.activity-log.entry_format' => 'Markdown']);
+    TestPostPublishedActivity::with(TestPost::create(['title' => '[Click](https://evil)']))->log();
+
+    expect(feedEntry([TestPost::class]))->toContain('[\[Click\]');
+});
