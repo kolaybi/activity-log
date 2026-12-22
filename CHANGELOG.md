@@ -2,6 +2,41 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v2.0.0](https://github.com/kolaybi/activity-log/compare/v1.4.0...v2.0.0)  (2026-12-22)
+
+### Breaking
+- Activities record a required subject and an optional target; see [UPGRADE](UPGRADE.md).
+- `ActivityContextProvider::creatorId()` is replaced by `creator(): ?Model`; creator models must implement `ActivityActor`.
+- Parameters are stored in `subject`, `target` and `details` groups.
+- `entry` renders only on activities loaded through `visibleTo()`, `visibleAcrossTenantsTo()` or `unrestricted()`, and may return `null`.
+
+### Added
+- Polymorphic `creator_type` / `creator_id`, `subject_type` / `subject_id` and `target_type` / `target_id` columns.
+- `by(?Model $actor)` to set the creator explicitly; `by(null)` records the system.
+- `ActivityVisibility` contract and `NullVisibility` default; `visibleTo()`, `visibleAcrossTenantsTo()` and `unrestricted()` scopes with tenant isolation.
+- Query scopes `involving()`, `forSubject()`, `forTarget()`, `byCreator()`, `inGroup()`, `ofType()`, `between()`, `forTenant()` and `latestFirst()`.
+- `HasActivities` trait with `activitiesAsSubject()`, `activitiesAsTarget()` and `activities()`.
+- `full` / `subject` / `target` sentence variants chosen by what the viewer may open.
+- Markdown escaping of parameter values and creator names, configurable through `entry_format`.
+- "System" and "Deleted user" creator labels in `en` and `tr`, publishable with `activity-log-lang`.
+- `UPGRADE.md`.
+- Indexes for newest-first feeds per tenant, creator and record, and for date ranges.
+- Laravel 13 is tested (Testbench 11).
+
+### Changed
+- Id and `created_at` are set when `log()` is called, so queued writes keep the event time and a retried job cannot duplicate a row.
+- A failed write is reported and swallowed on in-process queue connections and fails the job on real queues.
+- `creator()` is a `MorphTo` relation that includes soft-deleted creators.
+- Id columns are strings and every package query binds ids as strings.
+- Scope columns are table-qualified, so feeds can be joined with other tables.
+- Contracts are bound with `scoped()` instead of `singleton()`.
+- `parameters`, `subject_*` and `target_*` are hidden from serialisation.
+- Logging with an unsaved creator, subject or target throws `UnsavedRecordException`.
+- Invalid activities throw `CreatorIsNotAnActorException`, `UnsavedRecordException`, `DuplicateParameterKeysException` or `ReservedParameterKeysException`, all extending the abstract `InvalidActivityException`.
+
+### Removed
+- `columns.creator` config option.
+
 ## [v1.4.0](https://github.com/kolaybi/activity-log/compare/v1.3.1...v1.4.0)  (2026-04-04)
 
 ### Added
