@@ -9,10 +9,12 @@ return new class () extends Migration {
     {
         Schema::connection(config('kolaybi.activity-log.connection'))
             ->create(config('kolaybi.activity-log.table', 'activities'), function (Blueprint $table) {
+                $tenantColumn = config('kolaybi.activity-log.columns.tenant', 'tenant_id');
+
                 $table->ulid('id')->primary();
                 $table->timestamps();
                 $table->softDeletes();
-                $table->string(config('kolaybi.activity-log.columns.tenant', 'tenant_id'))->nullable()->index();
+                $table->string($tenantColumn)->nullable();
                 $table->string('creator_type')->nullable();
                 $table->string('creator_id')->nullable();
                 $table->string('group')->index();
@@ -23,9 +25,12 @@ return new class () extends Migration {
                 $table->string('target_id')->nullable();
                 $table->json('parameters');
 
-                $table->index(['creator_type', 'creator_id']);
-                $table->index(['subject_type', 'subject_id']);
-                $table->index(['target_type', 'target_id']);
+                $table->index('created_at');
+                $table->index([$tenantColumn, 'id']);
+                $table->index([$tenantColumn, 'created_at']);
+                $table->index(['creator_type', 'creator_id', 'id']);
+                $table->index(['subject_type', 'subject_id', 'id']);
+                $table->index(['target_type', 'target_id', 'id']);
             });
     }
 
