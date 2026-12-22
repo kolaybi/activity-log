@@ -8,7 +8,10 @@ use Illuminate\Foundation\Bus\PendingClosureDispatch;
 use Illuminate\Foundation\Bus\PendingDispatch;
 use KolayBi\ActivityLog\Contracts\ActivityActor;
 use KolayBi\ActivityLog\Contracts\ActivityContextProvider;
-use KolayBi\ActivityLog\Exceptions\InvalidActivityException;
+use KolayBi\ActivityLog\Exceptions\CreatorIsNotAnActorException;
+use KolayBi\ActivityLog\Exceptions\DuplicateParameterKeysException;
+use KolayBi\ActivityLog\Exceptions\ReservedParameterKeysException;
+use KolayBi\ActivityLog\Exceptions\UnsavedRecordException;
 use Throwable;
 
 abstract class AbstractActivity
@@ -95,7 +98,7 @@ abstract class AbstractActivity
     private function ensureActor(?Model $creator): ?Model
     {
         if (null !== $creator && !$creator instanceof ActivityActor) {
-            throw InvalidActivityException::creatorIsNotAnActor(static::class, $creator::class);
+            throw new CreatorIsNotAnActorException(static::class, $creator::class);
         }
 
         return $creator;
@@ -114,11 +117,11 @@ abstract class AbstractActivity
         $reserved = array_values(array_intersect($keys, self::RESERVED_PARAMETERS));
 
         if ([] !== $duplicates) {
-            throw InvalidActivityException::duplicateParameters(static::class, $duplicates);
+            throw new DuplicateParameterKeysException(static::class, $duplicates);
         }
 
         if ([] !== $reserved) {
-            throw InvalidActivityException::reservedParameters(static::class, $reserved);
+            throw new ReservedParameterKeysException(static::class, $reserved);
         }
 
         return $groups;
@@ -127,7 +130,7 @@ abstract class AbstractActivity
     private function morphAttributes(string $name, ?Model $model): array
     {
         if (null !== $model && in_array($model->getKey(), [null, ''], true)) {
-            throw InvalidActivityException::unsavedRecord(static::class, $name, $model::class);
+            throw new UnsavedRecordException(static::class, $name, $model::class);
         }
 
         return [
