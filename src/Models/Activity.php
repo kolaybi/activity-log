@@ -40,6 +40,8 @@ class Activity extends Model
 
     protected $guarded = [];
 
+    protected $hidden = ['parameters', 'subject_type', 'subject_id', 'target_type', 'target_id'];
+
     private ?VisibilityContext $visibilityContext = null;
 
     public function getConnectionName(): ?string
