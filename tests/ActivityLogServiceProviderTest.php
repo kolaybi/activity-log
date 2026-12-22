@@ -3,9 +3,12 @@
 use Illuminate\Database\Eloquent\Model;
 use KolayBi\ActivityLog\Contracts\ActivityContextProvider;
 use KolayBi\ActivityLog\Contracts\ActivityParameterResolver;
+use KolayBi\ActivityLog\Contracts\ActivityVisibility;
 use KolayBi\ActivityLog\Contracts\NullContextProvider;
 use KolayBi\ActivityLog\Contracts\NullParameterResolver;
+use KolayBi\ActivityLog\Contracts\NullVisibility;
 use KolayBi\ActivityLog\Models\Activity;
+use KolayBi\ActivityLog\Tests\Fixtures\TestVisibility;
 
 it('merges config', function () {
     $config = config('kolaybi.activity-log');
@@ -13,7 +16,8 @@ it('merges config', function () {
     expect($config)->toBeArray()
         ->and($config['table'])->toBe('activities')
         ->and($config['connection'])->toBeNull()
-        ->and($config['context_provider'])->toBeNull();
+        ->and($config['context_provider'])->toBeNull()
+        ->and($config['visibility'])->toBeNull();
 });
 
 it('binds NullContextProvider when no provider is configured', function () {
@@ -64,4 +68,15 @@ it('binds custom parameter resolver when configured', function () {
     $resolver = app(ActivityParameterResolver::class);
 
     expect($resolver(new Activity()))->toBe(['custom' => 'value']);
+});
+
+it('binds NullVisibility when no visibility is configured', function () {
+    expect(app(ActivityVisibility::class))->toBeInstanceOf(NullVisibility::class);
+});
+
+it('binds the configured visibility', function () {
+    config(['kolaybi.activity-log.visibility' => TestVisibility::class]);
+    app()->forgetInstance(ActivityVisibility::class);
+
+    expect(app(ActivityVisibility::class))->toBeInstanceOf(TestVisibility::class);
 });

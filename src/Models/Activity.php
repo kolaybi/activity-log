@@ -4,12 +4,18 @@ namespace KolayBi\ActivityLog\Models;
 
 use BackedEnum;
 use DateTimeInterface;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use KolayBi\ActivityLog\Contracts\ActivityGroup;
+use KolayBi\ActivityLog\Contracts\ActivityVisibility;
+use KolayBi\ActivityLog\Enums\EntryVariant;
+use KolayBi\ActivityLog\Exceptions\MissingVisibilityContextException;
+use KolayBi\ActivityLog\Support\VisibilityContext;
 
 /**
  * @property string      $id
@@ -30,6 +36,8 @@ class Activity extends Model
 
     protected $guarded = [];
 
+    private ?VisibilityContext $visibilityContext = null;
+
     public function getConnectionName(): ?string
     {
         return config('kolaybi.activity-log.connection');
@@ -38,6 +46,49 @@ class Activity extends Model
     public function getTable(): string
     {
         return config('kolaybi.activity-log.table', 'activities');
+    }
+
+    public function visibility(): ?VisibilityContext
+    {
+        return $this->visibilityContext;
+    }
+
+    public function setVisibility(VisibilityContext $context): static
+    {
+        $this->visibilityContext = $context;
+
+        return $this;
+    }
+
+    public function entryVariant(): ?EntryVariant
+    {
+        $context = $this->visibilityContext ?? throw MissingVisibilityContextException::forActivity((string) $this->getKey());
+        $subjectVisible = $context->allows($this->subject_type);
+        $targetVisible = $context->allows($this->target_type);
+
+        return match (true) {
+            $subjectVisible && (null === $this->target_type || $targetVisible) => EntryVariant::FULL,
+            $subjectVisible                                                    => EntryVariant::SUBJECT,
+            $targetVisible                                                     => EntryVariant::TARGET,
+            default                                                            => null,
+        };
+    }
+
+    public function scopeVisibleTo(Builder $query, Authenticatable $viewer, int|string $tenantId): void
+    {
+        $query->forTenant($tenantId);
+
+        $this->restrictToVisibleTypes($query, $viewer, $tenantId);
+    }
+
+    public function scopeVisibleAcrossTenantsTo(Builder $query, Authenticatable $viewer): void
+    {
+        $this->restrictToVisibleTypes($query, $viewer, null);
+    }
+
+    public function scopeUnrestricted(Builder $query): void
+    {
+        $this->attachVisibility($query, VisibilityContext::unrestricted());
     }
 
     public function creator(): MorphTo
@@ -105,6 +156,29 @@ class Activity extends Model
         return [
             'parameters' => 'array',
         ];
+    }
+
+    private function restrictToVisibleTypes(Builder $query, Authenticatable $viewer, int|string|null $tenantId): void
+    {
+        $morphClasses = array_map(
+            Relation::getMorphAlias(...),
+            app(ActivityVisibility::class)->visibleTypes($viewer, $tenantId),
+        );
+
+        $query->where(fn(Builder $query) => $query
+            ->whereIn('subject_type', $morphClasses)
+            ->orWhereIn('target_type', $morphClasses));
+
+        $this->attachVisibility($query, VisibilityContext::forMorphClasses($morphClasses));
+    }
+
+    private function attachVisibility(Builder $query, VisibilityContext $context): void
+    {
+        $query->afterQuery(function (iterable $activities) use ($context): void {
+            foreach ($activities as $activity) {
+                $activity->setVisibility($context);
+            }
+        });
     }
 
     private function whereMorph(Builder $query, string $name, Model $record): Builder

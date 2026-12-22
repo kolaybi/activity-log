@@ -43,6 +43,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Visibility
+    |--------------------------------------------------------------------------
+    |
+    | The class that returns the record types a viewer may open in a feed.
+    | Must implement KolayBi\ActivityLog\Contracts\ActivityVisibility.
+    | When null, NullVisibility is used and visibleTo() shows nothing.
+    |
+    */
+
+    'visibility' => null,
+
+    /*
+    |--------------------------------------------------------------------------
     | Database Connection
     |--------------------------------------------------------------------------
     |
