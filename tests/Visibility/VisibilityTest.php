@@ -140,3 +140,15 @@ it('activities loaded through a relation have no visibility context', function (
 
     $this->post->activitiesAsSubject()->first()->entryVariant();
 })->throws(MissingVisibilityContextException::class);
+
+it('stacking visibility scopes never widens what renders', function () {
+    logIn('A', TestPostTaggedActivity::with($this->post, $this->tag, TestStatus::ACTIVE));
+    $this->visibility->types = [TestPost::class];
+
+    expect(Activity::visibleTo($this->viewer, 'A')->unrestricted()->sole()->entryVariant())->toBe(EntryVariant::SUBJECT);
+
+    $query = Activity::visibleTo($this->viewer, 'A');
+    $this->visibility->types = [TestPost::class, TestTag::class];
+
+    expect($query->visibleTo($this->viewer, 'A')->sole()->entryVariant())->toBe(EntryVariant::SUBJECT);
+});

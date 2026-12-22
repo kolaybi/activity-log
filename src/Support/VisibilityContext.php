@@ -8,6 +8,19 @@ final readonly class VisibilityContext
         private ?array $morphClasses,
     ) {}
 
+    public function intersect(self $other): self
+    {
+        if (null === $this->morphClasses) {
+            return $other;
+        }
+
+        if (null === $other->morphClasses) {
+            return $this;
+        }
+
+        return new self(array_values(array_intersect($this->morphClasses, $other->morphClasses)));
+    }
+
     public function allows(?string $morphClass): bool
     {
         if (null === $morphClass) {

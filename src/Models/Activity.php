@@ -185,7 +185,7 @@ class Activity extends Model
     {
         $query->afterQuery(function (iterable $activities) use ($context): void {
             foreach ($activities as $activity) {
-                $activity->setVisibility($context);
+                $activity->setVisibility($activity->visibility()?->intersect($context) ?? $context);
             }
         });
     }
