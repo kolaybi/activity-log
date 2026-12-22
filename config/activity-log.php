@@ -119,8 +119,9 @@ return [
     | Queue
     |--------------------------------------------------------------------------
     |
-    | Queue connection and queue name for dispatching activity records.
+    | Queue connection for dispatching activity records.
     | Use 'sync' to write activities synchronously (default).
+    | When null, the default queue connection is used.
     |
     */
 

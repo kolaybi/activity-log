@@ -31,6 +31,7 @@ Every creator model must implement `KolayBi\ActivityLog\Contracts\ActivityActor`
 - `parameters()` now holds shared details only, and is optional.
 - Parameter keys must be unique across the three groups; `creator`, `subject_id` and `target_id` are reserved.
 - `by(?Model $actor)` sets the creator explicitly; `by(null)` records the system.
+- `queueConnection()` is gone, `createRecord()` is replaced by `persist(string $modelClass, array $attributes, bool $swallowFailures)`, and `toActivityAttributes()` now receives the activity model instance.
 
 ### Reading
 

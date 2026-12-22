@@ -122,7 +122,8 @@ Creator, tenant, subject, target, parameters, id and time are all resolved when 
 
 - The write is dispatched after the surrounding database transaction commits. A rolled-back transaction logs nothing.
 - On an in-process queue connection (`sync`, `deferred`, `background`) a failed insert is reported and swallowed: logging never turns a successful change into an error response.
-- On a real queue a failed insert fails the job, so the queue retries it. The id is fixed in `log()`, so a retry can never create a duplicate; a duplicate-key error counts as success.
+- On a real queue a failed insert fails the job, so the queue can retry it under your connection's `tries` and backoff settings. The id is fixed in `log()`, so a retry can never create a duplicate; a duplicate-key error counts as success.
+- `queue.connection` set to `null` uses your default queue connection.
 
 ## Contracts
 
@@ -174,9 +175,11 @@ class MyActivityVisibility implements ActivityVisibility
 {
     public function visibleTypes(Authenticatable $viewer, int|string|null $tenantId): array
     {
+        $company = $tenantId === null ? null : Company::find($tenantId);
+
         return array_keys(array_filter([
-            BankAccount::class => $viewer->can('view-bank-accounts'),
-            User::class        => $viewer->can('view-users'),
+            BankAccount::class => $viewer->can('view-bank-accounts', $company),
+            User::class        => $viewer->can('view-users', $company),
         ]));
     }
 }
@@ -184,7 +187,7 @@ class MyActivityVisibility implements ActivityVisibility
 
 ### ActivityParameterResolver
 
-Adds app-wide values to every sentence, such as a base URL:
+Adds app-wide values to every sentence, such as a base URL. It receives the activity with its visibility (`$activity->visibility()`): never return values about a part the viewer may not see. Its `creator`, `subject_id` and `target_id` keys are ignored.
 
 ```php
 use KolayBi\ActivityLog\Contracts\ActivityParameterResolver;
@@ -256,6 +259,8 @@ $account->activitiesAsTarget;
 $account->activities()->visibleTo($viewer, $companyId)->latestFirst()->get();
 ```
 
+Add your own conditions with `where()`. A top-level `orWhere()` after a visibility scope escapes it; wrap alternatives in a nested `where(fn ($query) => ...)`.
+
 `activities()` returns a query builder, so call it as a method. Entries loaded through `activitiesAsSubject` / `activitiesAsTarget` have no visibility context and cannot render; render from a query with a visibility scope.
 
 ## Visibility
@@ -289,6 +294,7 @@ return [
 ```
 
 - Write whole sentences per case; swapping a word breaks grammar in languages with suffixes or cases.
+- A plain string counts only as the full sentence. For an activity with a target, a viewer who may see only one side gets `null` unless the `subject` / `target` sentence exists.
 - Only the visible parts' values reach the translator: a hidden part's placeholders stay unreplaced instead of leaking.
 - When the needed sentence is missing (after Laravel's fallback locale), `entry` is `null` and the miss is reported. Skip `null` entries.
 - `:creator` is the actor's `activityActorName()`, or the package's "System" / "Deleted user" labels (`en` and `tr` ship; publish `activity-log-lang` to change them or add locales).
