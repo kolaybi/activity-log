@@ -6,8 +6,8 @@ use LogicException;
 
 final class MissingVisibilityContextException extends LogicException
 {
-    public static function forActivity(string $id): self
+    public function __construct(string $activityId)
     {
-        return new self("Activity {$id} was not loaded through visibleTo(), visibleAcrossTenantsTo() or unrestricted().");
+        parent::__construct("Activity {$activityId} was not loaded through visibleTo(), visibleAcrossTenantsTo() or unrestricted().");
     }
 }

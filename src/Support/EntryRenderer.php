@@ -30,7 +30,7 @@ final class EntryRenderer
         $sentence = $this->findSentence($activity->type, $variant);
 
         if (null === $sentence) {
-            report(MissingEntryTranslationException::for($activity->type, $variant, $this->translator->getLocale()));
+            report(new MissingEntryTranslationException($activity->type, $variant, $this->translator->getLocale()));
 
             return null;
         }

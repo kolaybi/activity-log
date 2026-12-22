@@ -7,8 +7,8 @@ use RuntimeException;
 
 final class MissingEntryTranslationException extends RuntimeException
 {
-    public static function for(string $type, EntryVariant $variant, string $locale): self
+    public function __construct(string $type, EntryVariant $variant, string $locale)
     {
-        return new self("No '{$variant->value}' sentence for activity {$type} in locale '{$locale}'.");
+        parent::__construct("No '{$variant->value}' sentence for activity {$type} in locale '{$locale}'.");
     }
 }

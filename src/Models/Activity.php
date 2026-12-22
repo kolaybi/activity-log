@@ -68,7 +68,7 @@ class Activity extends Model
 
     public function entryVariant(): ?EntryVariant
     {
-        $context = $this->visibilityContext ?? throw MissingVisibilityContextException::forActivity((string) $this->getKey());
+        $context = $this->visibilityContext ?? throw new MissingVisibilityContextException((string) $this->getKey());
         $subjectVisible = $context->allows($this->subject_type);
         $targetVisible = $context->allows($this->target_type);
 
