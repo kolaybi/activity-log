@@ -8,6 +8,6 @@ final class Markdown
     {
         $singleLine = preg_replace('/\r\n|\r|\n/', ' ', $value);
 
-        return preg_replace('/([\\\`*_{}\[\]()<>#+\-.!|~])/', '\\\$1', $singleLine);
+        return preg_replace('/([\\\`*_{}\[\]()<>#+\-.!|~:])/', '\\\$1', $singleLine);
     }
 }

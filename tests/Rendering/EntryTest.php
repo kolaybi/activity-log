@@ -130,7 +130,7 @@ it('escapes Markdown in parameter values and the creator name', function () {
     $this->context->actor = TestUser::create(['name' => '*Eve*']);
     TestPostPublishedActivity::with(TestPost::create(['title' => '[Click](https://evil)']))->log();
 
-    expect(feedEntry([TestPost::class]))->toStartWith('\*Eve\* published [\[Click\]\(https://evil\)](https://app.test/posts/');
+    expect(feedEntry([TestPost::class]))->toStartWith('\*Eve\* published [\[Click\]\(https\://evil\)](https://app.test/posts/');
 });
 
 it('turns newlines in values into spaces', function () {
