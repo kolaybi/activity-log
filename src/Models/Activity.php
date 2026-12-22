@@ -120,7 +120,7 @@ class Activity extends Model
     public function scopeByCreator(Builder $query, ?Model $creator): void
     {
         if (null === $creator) {
-            $query->whereNull('creator_type');
+            $query->whereNull($this->qualifyColumn('creator_type'));
 
             return;
         }
@@ -130,29 +130,29 @@ class Activity extends Model
 
     public function scopeInGroup(Builder $query, ActivityGroup|string ...$groups): void
     {
-        $query->whereIn('group', array_map(fn(ActivityGroup|string $group) => $group instanceof BackedEnum ? $group->value : $group, $groups));
+        $query->whereIn($this->qualifyColumn('group'), array_map(fn(ActivityGroup|string $group) => $group instanceof BackedEnum ? $group->value : $group, $groups));
     }
 
     public function scopeOfType(Builder $query, string ...$types): void
     {
-        $query->whereIn('type', $types);
+        $query->whereIn($this->qualifyColumn('type'), $types);
     }
 
     public function scopeBetween(Builder $query, ?DateTimeInterface $from, ?DateTimeInterface $to): void
     {
         $query
-            ->when($from, fn(Builder $query) => $query->where($this->getCreatedAtColumn(), '>=', $from))
-            ->when($to, fn(Builder $query) => $query->where($this->getCreatedAtColumn(), '<=', $to));
+            ->when($from, fn(Builder $query) => $query->where($this->getQualifiedCreatedAtColumn(), '>=', $from))
+            ->when($to, fn(Builder $query) => $query->where($this->getQualifiedCreatedAtColumn(), '<=', $to));
     }
 
     public function scopeForTenant(Builder $query, int|string $tenantId): void
     {
-        $query->where(config('kolaybi.activity-log.columns.tenant', 'tenant_id'), (string) $tenantId);
+        $query->where($this->qualifyColumn(config('kolaybi.activity-log.columns.tenant', 'tenant_id')), (string) $tenantId);
     }
 
     public function scopeLatestFirst(Builder $query): void
     {
-        $query->orderByDesc($this->getKeyName());
+        $query->orderByDesc($this->getQualifiedKeyName());
     }
 
     protected function entry(): Attribute
@@ -175,8 +175,8 @@ class Activity extends Model
         );
 
         $query->where(fn(Builder $query) => $query
-            ->whereIn('subject_type', $morphClasses)
-            ->orWhereIn('target_type', $morphClasses));
+            ->whereIn($this->qualifyColumn('subject_type'), $morphClasses)
+            ->orWhereIn($this->qualifyColumn('target_type'), $morphClasses));
 
         $this->attachVisibility($query, VisibilityContext::forMorphClasses($morphClasses));
     }
@@ -195,7 +195,7 @@ class Activity extends Model
     private function whereMorph(Builder $query, string $name, Model $record): Builder
     {
         return $query
-            ->where("{$name}_type", $record->getMorphClass())
-            ->where("{$name}_id", (string) $record->getKey());
+            ->where($this->qualifyColumn("{$name}_type"), $record->getMorphClass())
+            ->where($this->qualifyColumn("{$name}_id"), (string) $record->getKey());
     }
 }

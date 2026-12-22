@@ -4,6 +4,7 @@ use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use KolayBi\ActivityLog\Contracts\ActivityContextProvider;
+use KolayBi\ActivityLog\Contracts\ActivityVisibility;
 use KolayBi\ActivityLog\Models\Activity;
 use KolayBi\ActivityLog\Tests\Fixtures\TestActivityGroup;
 use KolayBi\ActivityLog\Tests\Fixtures\TestBot;
@@ -14,6 +15,7 @@ use KolayBi\ActivityLog\Tests\Fixtures\TestPostTaggedActivity;
 use KolayBi\ActivityLog\Tests\Fixtures\TestStatus;
 use KolayBi\ActivityLog\Tests\Fixtures\TestTag;
 use KolayBi\ActivityLog\Tests\Fixtures\TestUser;
+use KolayBi\ActivityLog\Tests\Fixtures\TestVisibility;
 use Symfony\Component\Uid\Ulid;
 
 uses(LazilyRefreshDatabase::class);
@@ -152,4 +154,44 @@ it('returns no creator when the creator row no longer exists', function () {
     $this->user->forceDelete();
 
     expect(Activity::sole()->creator)->toBeNull();
+});
+
+it('keeps working when the query joins a table with the same column names', function () {
+    $this->context->tenantId = 'A';
+    $this->context->actor = $this->user;
+    TestPostTaggedActivity::with($this->post, $this->tag, TestStatus::ACTIVE)->log();
+
+    $activities = Activity::query()
+        ->select('activities.*')
+        ->join('test_posts', 'test_posts.id', '=', 'activities.subject_id')
+        ->forTenant('A')
+        ->involving($this->post)
+        ->byCreator($this->user)
+        ->inGroup('testing')
+        ->ofType(TestPostTaggedActivity::class)
+        ->between(Carbon::parse('2000-01-01'), Carbon::parse('2100-01-01'))
+        ->latestFirst()
+        ->get();
+
+    expect($activities)->toHaveCount(1);
+});
+
+it('qualifies every column its scopes filter or sort on', function () {
+    $visibility = new TestVisibility();
+    $visibility->types = [TestPost::class];
+    app()->instance(ActivityVisibility::class, $visibility);
+
+    $sql = Activity::query()
+        ->visibleTo($this->user, 'A')
+        ->involving($this->post)
+        ->byCreator($this->user)
+        ->inGroup('testing')
+        ->ofType(TestPostPublishedActivity::class)
+        ->between(now(), now())
+        ->latestFirst()
+        ->toSql();
+
+    foreach (['tenant_id', 'creator_type', 'creator_id', 'group', 'type', 'subject_type', 'subject_id', 'target_type', 'target_id', 'created_at', 'id'] as $column) {
+        expect($sql)->not->toMatch('/(?<!\.)"' . $column . '"/');
+    }
 });
