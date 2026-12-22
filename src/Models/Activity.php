@@ -6,6 +6,7 @@ use BackedEnum;
 use DateTimeInterface;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
@@ -15,6 +16,7 @@ use KolayBi\ActivityLog\Contracts\ActivityGroup;
 use KolayBi\ActivityLog\Contracts\ActivityVisibility;
 use KolayBi\ActivityLog\Enums\EntryVariant;
 use KolayBi\ActivityLog\Exceptions\MissingVisibilityContextException;
+use KolayBi\ActivityLog\Support\EntryRenderer;
 use KolayBi\ActivityLog\Support\VisibilityContext;
 
 /**
@@ -28,6 +30,8 @@ use KolayBi\ActivityLog\Support\VisibilityContext;
  * @property string|null $target_type
  * @property string|null $target_id
  * @property array       $parameters
+ *
+ * @property-read string|null $entry
  */
 class Activity extends Model
 {
@@ -149,6 +153,11 @@ class Activity extends Model
     public function scopeLatestFirst(Builder $query): void
     {
         $query->orderByDesc($this->getKeyName());
+    }
+
+    protected function entry(): Attribute
+    {
+        return Attribute::get(fn() => app(EntryRenderer::class)->render($this));
     }
 
     protected function casts(): array

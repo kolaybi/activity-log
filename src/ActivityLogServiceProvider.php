@@ -48,5 +48,11 @@ class ActivityLogServiceProvider extends ServiceProvider
         $this->publishes([
             __DIR__ . '/../config/activity-log.php' => config_path('kolaybi/activity-log.php'),
         ], 'activity-log-config');
+
+        $this->loadTranslationsFrom(__DIR__ . '/../lang', 'activity-log');
+
+        $this->publishes([
+            __DIR__ . '/../lang' => $this->app->langPath('vendor/activity-log'),
+        ], 'activity-log-lang');
     }
 }

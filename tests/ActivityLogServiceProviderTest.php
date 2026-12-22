@@ -80,3 +80,9 @@ it('binds the configured visibility', function () {
 
     expect(app(ActivityVisibility::class))->toBeInstanceOf(TestVisibility::class);
 });
+
+it('ships the creator labels', function () {
+    expect(__('activity-log::actors.system'))->toBe('System')
+        ->and(__('activity-log::actors.deleted'))->toBe('Deleted user')
+        ->and(__('activity-log::actors.system', locale: 'tr'))->toBe('Sistem');
+});

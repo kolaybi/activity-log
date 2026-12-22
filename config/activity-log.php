@@ -56,6 +56,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Entry Format
+    |--------------------------------------------------------------------------
+    |
+    | 'markdown' escapes parameter values and creator names before they are
+    | placed into the sentence. 'plain' leaves them as they are, for apps
+    | that render entries as plain text.
+    |
+    */
+
+    'entry_format' => 'markdown',
+
+    /*
+    |--------------------------------------------------------------------------
     | Database Connection
     |--------------------------------------------------------------------------
     |
