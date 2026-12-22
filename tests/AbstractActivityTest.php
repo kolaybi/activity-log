@@ -1,269 +1,260 @@
 <?php
 
-use Illuminate\Foundation\Bus\PendingClosureDispatch;
+use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Queue\CallQueuedClosure;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use KolayBi\ActivityLog\Contracts\ActivityContextProvider;
+use KolayBi\ActivityLog\Exceptions\CreatorIsNotAnActorException;
+use KolayBi\ActivityLog\Exceptions\DuplicateParameterKeysException;
+use KolayBi\ActivityLog\Exceptions\InvalidActivityException;
+use KolayBi\ActivityLog\Exceptions\ReservedParameterKeysException;
+use KolayBi\ActivityLog\Exceptions\UnsavedRecordException;
 use KolayBi\ActivityLog\Models\Activity;
-use KolayBi\ActivityLog\Tests\Fixtures\TestConcreteActivity;
+use KolayBi\ActivityLog\Tests\Fixtures\TestBot;
+use KolayBi\ActivityLog\Tests\Fixtures\TestCollidingActivity;
+use KolayBi\ActivityLog\Tests\Fixtures\TestContextProvider;
+use KolayBi\ActivityLog\Tests\Fixtures\TestPlainActor;
+use KolayBi\ActivityLog\Tests\Fixtures\TestPost;
+use KolayBi\ActivityLog\Tests\Fixtures\TestPostPublishedActivity;
+use KolayBi\ActivityLog\Tests\Fixtures\TestPostTaggedActivity;
+use KolayBi\ActivityLog\Tests\Fixtures\TestReservedKeyActivity;
+use KolayBi\ActivityLog\Tests\Fixtures\TestStatus;
+use KolayBi\ActivityLog\Tests\Fixtures\TestTag;
 use KolayBi\ActivityLog\Tests\Fixtures\TestTenantFreeActivity;
+use KolayBi\ActivityLog\Tests\Fixtures\TestUser;
+use Symfony\Component\Uid\Ulid;
 
 uses(LazilyRefreshDatabase::class);
 
 beforeEach(function () {
-    config(['kolaybi.activity-log.connection' => 'testing']);
+    $this->context = new TestContextProvider();
+    app()->instance(ActivityContextProvider::class, $this->context);
+    $this->user = TestUser::create(['name' => 'Ali']);
+    $this->post = TestPost::create(['title' => 'Hello']);
+    $this->tag = TestTag::create(['name' => 'News']);
 });
 
-it('creates activity record via ::with()->log()', function () {
-    $customProvider = new class () implements ActivityContextProvider {
-        public function creatorId(): string
-        {
-            return 'user-abc';
-        }
+afterEach(fn() => Relation::morphMap([], false));
 
-        public function tenantId(): string
-        {
-            return 'tenant-xyz';
-        }
-    };
+it('stores creator, tenant, subject and grouped parameters', function () {
+    $this->context->actor = $this->user;
+    $this->context->tenantId = 42;
 
-    app()->instance(ActivityContextProvider::class, $customProvider);
+    TestPostPublishedActivity::with($this->post)->log();
 
-    TestConcreteActivity::with('test-name', 'test-value')->log();
-
-    $activity = Activity::first();
-
-    expect($activity)->not->toBeNull()
-        ->and($activity->creator_id)->toBe('user-abc')
-        ->and($activity->tenant_id)->toBe('tenant-xyz')
+    $activity = Activity::sole();
+    expect($activity->creator_type)->toBe($this->user->getMorphClass())
+        ->and($activity->creator_id)->toBe((string) $this->user->id)
+        ->and($activity->tenant_id)->toBe('42')
         ->and($activity->group)->toBe('testing')
-        ->and($activity->type)->toBe(TestConcreteActivity::class)
-        ->and($activity->parameters)->toBe([
-            'name'  => 'test-name',
-            'value' => 'test-value',
-        ]);
+        ->and($activity->type)->toBe(TestPostPublishedActivity::class)
+        ->and($activity->subject_type)->toBe($this->post->getMorphClass())
+        ->and($activity->subject_id)->toBe((string) $this->post->id)
+        ->and($activity->target_type)->toBeNull()
+        ->and($activity->target_id)->toBeNull()
+        ->and($activity->parameters)->toBe(['subject' => ['post_title' => 'Hello'], 'target' => [], 'details' => []]);
 });
 
-it('uses sync queue connection by default', function () {
-    $customProvider = new class () implements ActivityContextProvider {
-        public function creatorId(): string
-        {
-            return 'user-1';
-        }
+it('stores the target and its parameters', function () {
+    TestPostTaggedActivity::with($this->post, $this->tag, TestStatus::ACTIVE)->log();
 
-        public function tenantId(): int|string|null
-        {
-            return null;
-        }
-    };
+    $activity = Activity::sole();
+    expect($activity->target_type)->toBe($this->tag->getMorphClass())
+        ->and($activity->target_id)->toBe($this->tag->id)
+        ->and($activity->parameters['target'])->toBe(['tag_name' => 'News'])
+        ->and($activity->parameters['details'])->toBe(['status' => ['enum' => TestStatus::class, 'value' => 'active', 'function' => 'label']]);
+});
 
-    app()->instance(ActivityContextProvider::class, $customProvider);
+it('stores morph map aliases for creator, subject and target', function () {
+    Relation::morphMap(['user' => TestUser::class, 'post' => TestPost::class, 'tag' => TestTag::class]);
+    $this->context->actor = $this->user;
 
-    TestConcreteActivity::with('name', 'value')->log();
+    TestPostTaggedActivity::with($this->post, $this->tag, TestStatus::ACTIVE)->log();
+
+    expect(Activity::sole())
+        ->creator_type->toBe('user')
+        ->subject_type->toBe('post')
+        ->target_type->toBe('tag');
+});
+
+it('fixes the id and created_at when log() is called, not when the job runs', function () {
+    Queue::fake();
+    config(['kolaybi.activity-log.queue.connection' => 'redis']);
+    $this->travelTo('2026-01-01 10:00:00');
+    Str::createUlidsUsing(fn() => Ulid::fromString('01JH0000000000000000000000'));
+
+    TestPostPublishedActivity::with($this->post)->log();
+
+    Str::createUlidsNormally();
+    $this->travelTo('2026-01-01 10:05:00');
+    runQueuedActivityJobs();
+
+    $activity = Activity::sole();
+    expect($activity->id)->toBe('01jh0000000000000000000000')
+        ->and($activity->created_at->toDateTimeString())->toBe('2026-01-01 10:00:00');
+});
+
+it('uses the context provider creator when by() is not called', function () {
+    $this->context->actor = $this->user;
+
+    TestPostPublishedActivity::with($this->post)->log();
+
+    expect(Activity::sole()->creator_id)->toBe((string) $this->user->id);
+});
+
+it('overrides the creator with by()', function () {
+    $bot = TestBot::create(['name' => 'Importer']);
+    $this->context->actor = $this->user;
+
+    TestPostPublishedActivity::with($this->post)->by($bot)->log();
+
+    expect(Activity::sole())
+        ->creator_type->toBe($bot->getMorphClass())
+        ->creator_id->toBe($bot->id);
+});
+
+it('records the system as creator with by(null)', function () {
+    $this->context->actor = $this->user;
+
+    TestPostPublishedActivity::with($this->post)->by(null)->log();
+
+    expect(Activity::sole())->creator_type->toBeNull()->creator_id->toBeNull();
+});
+
+it('drops the tenant with withoutTenant() and keeps the creator', function () {
+    $this->context->actor = $this->user;
+    $this->context->tenantId = 42;
+
+    TestPostPublishedActivity::with($this->post)->withoutTenant()->log();
+
+    expect(Activity::sole())->tenant_id->toBeNull()->creator_id->toBe((string) $this->user->id);
+});
+
+it('drops the tenant when shouldLogTenant() returns false', function () {
+    $this->context->tenantId = 42;
+
+    TestTenantFreeActivity::with($this->post)->log();
+
+    expect(Activity::sole()->tenant_id)->toBeNull();
+});
+
+it('rejects parameter keys repeated across groups', function () {
+    TestCollidingActivity::with($this->post, $this->tag)->log();
+})->throws(DuplicateParameterKeysException::class);
+
+it('rejects reserved parameter keys', function () {
+    TestReservedKeyActivity::with($this->post)->log();
+})->throws(ReservedParameterKeysException::class);
+
+it('rejects a creator that does not implement ActivityActor', function () {
+    TestPostPublishedActivity::with($this->post)->by(TestPlainActor::create())->log();
+})->throws(CreatorIsNotAnActorException::class);
+
+it('reports and swallows a failed insert on the sync connection', function () {
+    Exceptions::fake();
+    Schema::drop('activities');
+
+    TestPostPublishedActivity::with($this->post)->log();
+
+    Exceptions::assertReported(QueryException::class);
+});
+
+it('reports and swallows a failed insert that runs after a transaction commits', function () {
+    Exceptions::fake();
+    Schema::drop('activities');
+
+    DB::transaction(fn() => TestPostPublishedActivity::with($this->post)->log());
+
+    Exceptions::assertReported(QueryException::class);
+    expect(TestPost::count())->toBe(1);
+});
+
+it('logs nothing when the surrounding transaction rolls back', function () {
+    rescue(fn() => DB::transaction(function () {
+        TestPostPublishedActivity::with($this->post)->log();
+
+        throw new RuntimeException('rollback');
+    }), report: false);
+
+    expect(Activity::count())->toBe(0);
+});
+
+it('lets a failed insert fail the job on an async connection', function () {
+    Queue::fake();
+    config(['kolaybi.activity-log.queue.connection' => 'redis']);
+    TestPostPublishedActivity::with($this->post)->log();
+    Schema::drop('activities');
+
+    runQueuedActivityJobs();
+})->throws(QueryException::class);
+
+it('treats a duplicate insert from a retried job as success', function () {
+    Queue::fake();
+    Exceptions::fake();
+    config(['kolaybi.activity-log.queue.connection' => 'redis']);
+    TestPostPublishedActivity::with($this->post)->log();
+
+    runQueuedActivityJobs();
+    runQueuedActivityJobs();
 
     expect(Activity::count())->toBe(1);
-});
-
-it('stores null creator_id and tenant_id when NullContextProvider is used', function () {
-    TestConcreteActivity::with('name', 'value')->log();
-
-    $activity = Activity::first();
-
-    expect($activity->creator_id)->toBeNull()
-        ->and($activity->tenant_id)->toBeNull();
+    Exceptions::assertNothingReported();
 });
 
 it('with() returns an instance of the concrete activity', function () {
-    $activity = TestConcreteActivity::with('name', 'value');
-
-    expect($activity)->toBeInstanceOf(TestConcreteActivity::class);
+    expect(TestPostPublishedActivity::with($this->post))->toBeInstanceOf(TestPostPublishedActivity::class);
 });
 
-it('log() returns PendingClosureDispatch', function () {
-    $result = TestConcreteActivity::with('name', 'value')->log();
-
-    expect($result)->toBeInstanceOf(PendingClosureDispatch::class);
-});
-
-it('reads queue connection from config', function () {
+it('dispatches on the configured queue connection', function () {
+    Queue::fake();
     config(['kolaybi.activity-log.queue.connection' => 'redis']);
 
-    $activity = new TestConcreteActivity('name', 'value');
-    $reflection = new ReflectionMethod($activity, 'queueConnection');
+    TestPostPublishedActivity::with($this->post)->log();
 
-    expect($reflection->invoke($activity))->toBe('redis');
+    expect(Queue::pushed(CallQueuedClosure::class)->sole()->connection)->toBe('redis');
 });
 
-it('defaults queue connection to sync', function () {
-    config(['kolaybi.activity-log.queue' => []]);
+it('swallows failures on the default queue connection when none is configured', function () {
+    Exceptions::fake();
+    config(['kolaybi.activity-log.queue.connection' => null, 'queue.default' => 'sync']);
+    Schema::drop('activities');
 
-    $activity = new TestConcreteActivity('name', 'value');
-    $reflection = new ReflectionMethod($activity, 'queueConnection');
+    TestPostPublishedActivity::with($this->post)->log();
 
-    expect($reflection->invoke($activity))->toBe('sync');
+    Exceptions::assertReported(QueryException::class);
 });
 
-it('stores type as the concrete activity FQCN', function () {
-    TestConcreteActivity::with('name', 'value')->log();
+it('rejects an unsaved subject', function () {
+    TestPostPublishedActivity::with(new TestPost(['title' => 'Draft']))->log();
+})->throws(UnsavedRecordException::class);
 
-    $activity = Activity::first();
+it('rejects an unsaved target', function () {
+    TestPostTaggedActivity::with($this->post, new TestTag(['name' => 'Draft']), TestStatus::ACTIVE)->log();
+})->throws(UnsavedRecordException::class);
 
-    expect($activity->type)->toBe(TestConcreteActivity::class);
+it('accepts a subject that was deleted before logging', function () {
+    $this->post->delete();
+
+    TestPostPublishedActivity::with($this->post)->log();
+
+    expect(Activity::sole()->subject_id)->toBe((string) $this->post->id);
 });
 
-it('stores group from the concrete activity GROUP constant', function () {
-    TestConcreteActivity::with('name', 'value')->log();
+it('rejects an unsaved creator', function () {
+    TestPostPublishedActivity::with($this->post)->by(new TestUser(['name' => 'Ghost']))->log();
+})->throws(UnsavedRecordException::class);
 
-    $activity = Activity::first();
-
-    expect($activity->group)->toBe('testing');
-});
-
-it('stores parameters from the concrete activity', function () {
-    TestConcreteActivity::with('foo', 'bar')->log();
-
-    $activity = Activity::first();
-
-    expect($activity->parameters)->toBe([
-        'name'  => 'foo',
-        'value' => 'bar',
-    ]);
-});
-
-it('builds activity attributes with context provider values', function () {
-    $customProvider = new class () implements ActivityContextProvider {
-        public function creatorId(): string
-        {
-            return 'user-99';
-        }
-
-        public function tenantId(): string
-        {
-            return 'tenant-88';
-        }
-    };
-
-    app()->instance(ActivityContextProvider::class, $customProvider);
-
-    $activity = TestConcreteActivity::with('my-name', 'my-value');
-    $reflection = new ReflectionMethod($activity, 'toActivityAttributes');
-    $attributes = $reflection->invoke($activity);
-
-    expect($attributes)->toBe([
-        'creator_id' => 'user-99',
-        'tenant_id'  => 'tenant-88',
-        'type'       => TestConcreteActivity::class,
-        'group'      => 'testing',
-        'parameters' => [
-            'name'  => 'my-name',
-            'value' => 'my-value',
-        ],
-    ]);
-});
-
-it('builds activity attributes with null context when NullContextProvider is used', function () {
-    $activity = TestConcreteActivity::with('a', 'b');
-    $reflection = new ReflectionMethod($activity, 'toActivityAttributes');
-    $attributes = $reflection->invoke($activity);
-
-    expect($attributes['creator_id'])->toBeNull()
-        ->and($attributes['tenant_id'])->toBeNull()
-        ->and($attributes['type'])->toBe(TestConcreteActivity::class)
-        ->and($attributes['group'])->toBe('testing');
-});
-
-it('createRecord persists via the given model class', function () {
-    $reflection = new ReflectionMethod(TestConcreteActivity::class, 'createRecord');
-
-    $reflection->invoke(null, Activity::class, [
-        'creator_id' => 'user-42',
-        'tenant_id'  => 'tenant-7',
-        'type'       => TestConcreteActivity::class,
-        'group'      => 'testing',
-        'parameters' => ['name' => 'x', 'value' => 'y'],
-    ]);
-
-    $activity = Activity::first();
-
-    expect($activity)->not->toBeNull()
-        ->and($activity->creator_id)->toBe('user-42')
-        ->and($activity->group)->toBe('testing');
-});
-
-it('sets tenant_id to null when withoutTenant() is called while preserving creator', function () {
-    $customProvider = new class () implements ActivityContextProvider {
-        public function creatorId(): string
-        {
-            return 'user-abc';
-        }
-
-        public function tenantId(): string
-        {
-            return 'tenant-xyz';
-        }
-    };
-
-    app()->instance(ActivityContextProvider::class, $customProvider);
-
-    TestConcreteActivity::with('test-name', 'test-value')->withoutTenant()->log();
-
-    $activity = Activity::first();
-
-    expect($activity)->not->toBeNull()
-        ->and($activity->creator_id)->toBe('user-abc')
-        ->and($activity->tenant_id)->toBeNull();
-});
-
-it('sets tenant_id to null when shouldLogTenant() returns false in concrete class', function () {
-    $customProvider = new class () implements ActivityContextProvider {
-        public function creatorId(): string
-        {
-            return 'user-abc';
-        }
-
-        public function tenantId(): string
-        {
-            return 'tenant-xyz';
-        }
-    };
-
-    app()->instance(ActivityContextProvider::class, $customProvider);
-
-    TestTenantFreeActivity::with('test-name', 'test-value')->log();
-
-    $activity = Activity::first();
-
-    expect($activity)->not->toBeNull()
-        ->and($activity->creator_id)->toBe('user-abc')
-        ->and($activity->tenant_id)->toBeNull();
-});
-
-it('builds activity attributes with null tenant when withoutTenant() is called', function () {
-    $customProvider = new class () implements ActivityContextProvider {
-        public function creatorId(): string
-        {
-            return 'user-99';
-        }
-
-        public function tenantId(): string
-        {
-            return 'tenant-88';
-        }
-    };
-
-    app()->instance(ActivityContextProvider::class, $customProvider);
-
-    $activity = TestConcreteActivity::with('my-name', 'my-value')->withoutTenant();
-    $reflection = new ReflectionMethod($activity, 'toActivityAttributes');
-    $attributes = $reflection->invoke($activity);
-
-    expect($attributes)->toBe([
-        'creator_id' => 'user-99',
-        'tenant_id'  => null,
-        'type'       => TestConcreteActivity::class,
-        'group'      => 'testing',
-        'parameters' => [
-            'name'  => 'my-name',
-            'value' => 'my-value',
-        ],
-    ]);
-});
+it('groups every invalid-activity error under InvalidActivityException', function (InvalidActivityException $exception, string $message) {
+    expect($exception->getMessage())->toBe($message);
+})->with([
+    'creator'   => [fn() => new CreatorIsNotAnActorException('App\Act', 'App\Bot'), 'App\Act: creator App\Bot must implement ActivityActor.'],
+    'unsaved'   => [fn() => new UnsavedRecordException('App\Act', 'subject', 'App\Post'), 'App\Act: subject App\Post has no key; save it before logging.'],
+    'duplicate' => [fn() => new DuplicateParameterKeysException('App\Act', ['name', 'title']), 'App\Act: parameter keys repeated across groups: name, title.'],
+    'reserved'  => [fn() => new ReservedParameterKeysException('App\Act', ['creator']), 'App\Act: reserved parameter keys used: creator.'],
+]);

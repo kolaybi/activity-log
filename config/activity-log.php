@@ -43,6 +43,32 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Visibility
+    |--------------------------------------------------------------------------
+    |
+    | The class that returns the record types a viewer may open in a feed.
+    | Must implement KolayBi\ActivityLog\Contracts\ActivityVisibility.
+    | When null, NullVisibility is used and visibleTo() shows nothing.
+    |
+    */
+
+    'visibility' => null,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Entry Format
+    |--------------------------------------------------------------------------
+    |
+    | 'markdown' escapes parameter values and creator names before they are
+    | placed into the sentence. 'plain' leaves them as they are, for apps
+    | that render entries as plain text.
+    |
+    */
+
+    'entry_format' => 'markdown',
+
+    /*
+    |--------------------------------------------------------------------------
     | Database Connection
     |--------------------------------------------------------------------------
     |
@@ -66,15 +92,14 @@ return [
     | Column Names
     |--------------------------------------------------------------------------
     |
-    | Customize column names used for creator and tenant identification.
+    | Customize the column name used for tenant identification.
     | Useful when your schema uses different naming conventions
     | (e.g. 'company_id' instead of 'tenant_id').
     |
     */
 
     'columns' => [
-        'creator' => 'creator_id',
-        'tenant'  => 'tenant_id',
+        'tenant' => 'tenant_id',
     ],
 
     /*
@@ -94,8 +119,9 @@ return [
     | Queue
     |--------------------------------------------------------------------------
     |
-    | Queue connection and queue name for dispatching activity records.
+    | Queue connection for dispatching activity records.
     | Use 'sync' to write activities synchronously (default).
+    | When null, the default queue connection is used.
     |
     */
 

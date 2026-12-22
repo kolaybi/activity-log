@@ -16,4 +16,9 @@ abstract class TestCase extends OrchestraTestCase
     {
         $app['config']->set('kolaybi.activity-log.queue.connection', 'sync');
     }
+
+    protected function defineDatabaseMigrations(): void
+    {
+        $this->loadMigrationsFrom(__DIR__ . '/database/migrations');
+    }
 }

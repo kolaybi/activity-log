@@ -1,10 +1,14 @@
 <?php
 
+use Illuminate\Database\Eloquent\Model;
 use KolayBi\ActivityLog\Contracts\ActivityContextProvider;
 use KolayBi\ActivityLog\Contracts\ActivityParameterResolver;
+use KolayBi\ActivityLog\Contracts\ActivityVisibility;
 use KolayBi\ActivityLog\Contracts\NullContextProvider;
 use KolayBi\ActivityLog\Contracts\NullParameterResolver;
+use KolayBi\ActivityLog\Contracts\NullVisibility;
 use KolayBi\ActivityLog\Models\Activity;
+use KolayBi\ActivityLog\Tests\Fixtures\TestVisibility;
 
 it('merges config', function () {
     $config = config('kolaybi.activity-log');
@@ -12,7 +16,8 @@ it('merges config', function () {
     expect($config)->toBeArray()
         ->and($config['table'])->toBe('activities')
         ->and($config['connection'])->toBeNull()
-        ->and($config['context_provider'])->toBeNull();
+        ->and($config['context_provider'])->toBeNull()
+        ->and($config['visibility'])->toBeNull();
 });
 
 it('binds NullContextProvider when no provider is configured', function () {
@@ -23,9 +28,9 @@ it('binds NullContextProvider when no provider is configured', function () {
 
 it('binds custom context provider when configured', function () {
     $customProvider = new class () implements ActivityContextProvider {
-        public function creatorId(): int|string|null
+        public function creator(): ?Model
         {
-            return 'custom-user';
+            return null;
         }
 
         public function tenantId(): int|string|null
@@ -39,7 +44,7 @@ it('binds custom context provider when configured', function () {
 
     $provider = app(ActivityContextProvider::class);
 
-    expect($provider->creatorId())->toBe('custom-user')
+    expect($provider->creator())->toBeNull()
         ->and($provider->tenantId())->toBe('custom-tenant');
 });
 
@@ -64,3 +69,34 @@ it('binds custom parameter resolver when configured', function () {
 
     expect($resolver(new Activity()))->toBe(['custom' => 'value']);
 });
+
+it('binds NullVisibility when no visibility is configured', function () {
+    expect(app(ActivityVisibility::class))->toBeInstanceOf(NullVisibility::class);
+});
+
+it('binds the configured visibility', function () {
+    config(['kolaybi.activity-log.visibility' => TestVisibility::class]);
+    app()->forgetInstance(ActivityVisibility::class);
+
+    expect(app(ActivityVisibility::class))->toBeInstanceOf(TestVisibility::class);
+});
+
+it('ships the creator labels', function () {
+    expect(__('activity-log::actors.system'))->toBe('System')
+        ->and(__('activity-log::actors.deleted'))->toBe('Deleted user')
+        ->and(__('activity-log::actors.system', locale: 'tr'))->toBe('Sistem');
+});
+
+it('resolves the contracts once per request or job', function (string $contract) {
+    $first = app($contract);
+
+    expect(app($contract))->toBe($first);
+
+    app()->forgetScopedInstances();
+
+    expect(app($contract))->not->toBe($first);
+})->with([
+    'context provider'   => [ActivityContextProvider::class],
+    'parameter resolver' => [ActivityParameterResolver::class],
+    'visibility'         => [ActivityVisibility::class],
+]);

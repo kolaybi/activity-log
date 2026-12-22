@@ -2,9 +2,11 @@
 
 namespace KolayBi\ActivityLog\Contracts;
 
+use Illuminate\Database\Eloquent\Model;
+
 class NullContextProvider implements ActivityContextProvider
 {
-    public function creatorId(): int|string|null
+    public function creator(): ?Model
     {
         return null;
     }

@@ -2,37 +2,38 @@
 
 namespace KolayBi\ActivityLog;
 
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Bus\PendingClosureDispatch;
 use Illuminate\Foundation\Bus\PendingDispatch;
+use KolayBi\ActivityLog\Contracts\ActivityActor;
 use KolayBi\ActivityLog\Contracts\ActivityContextProvider;
+use KolayBi\ActivityLog\Exceptions\CreatorIsNotAnActorException;
+use KolayBi\ActivityLog\Exceptions\DuplicateParameterKeysException;
+use KolayBi\ActivityLog\Exceptions\ReservedParameterKeysException;
+use KolayBi\ActivityLog\Exceptions\UnsavedRecordException;
+use Throwable;
 
 abstract class AbstractActivity
 {
+    public const array RESERVED_PARAMETERS = ['creator', 'subject_id', 'target_id'];
+
+    private const array IN_PROCESS_QUEUE_DRIVERS = ['sync', 'deferred', 'background'];
+
     private bool $withoutTenant = false;
 
-    /**
-     * Log this activity. Dispatches record creation as a queued closure.
-     *
-     * Context (creator, tenant) is resolved eagerly before dispatch,
-     * because Auth/Request won't be available inside queued closures.
-     */
-    public function log(): PendingClosureDispatch|PendingDispatch
+    private bool $creatorOverridden = false;
+
+    private ?Model $creatorOverride = null;
+
+    public function by(?Model $actor): static
     {
-        $attributes = $this->toActivityAttributes();
-        $modelClass = config('kolaybi.activity-log.model');
+        $this->creatorOverridden = true;
+        $this->creatorOverride = $actor;
 
-        $closure = static function () use ($modelClass, $attributes) {
-            self::createRecord($modelClass, $attributes);
-        };
-
-        return dispatch($closure)
-            ->afterCommit()
-            ->onConnection($this->queueConnection());
+        return $this;
     }
 
-    /**
-     * Bypass tenant logging — sets tenant_id to null for this activity.
-     */
     public function withoutTenant(): static
     {
         $this->withoutTenant = true;
@@ -40,67 +41,125 @@ abstract class AbstractActivity
         return $this;
     }
 
-    /**
-     * Whether to log the tenant for this activity.
-     *
-     * Override in concrete classes to permanently disable tenant logging.
-     * The default implementation respects the withoutTenant() fluent call.
-     */
-    protected function shouldLogTenant(): bool
+    public function log(): PendingClosureDispatch|PendingDispatch
     {
-        return ! $this->withoutTenant;
+        $modelClass = config('kolaybi.activity-log.model');
+        $attributes = $this->toActivityAttributes(new $modelClass());
+        $connection = config('kolaybi.activity-log.queue.connection') ?? config('queue.default');
+        $swallowFailures = in_array(config("queue.connections.{$connection}.driver"), self::IN_PROCESS_QUEUE_DRIVERS, true);
+
+        return dispatch(static fn() => static::persist($modelClass, $attributes, $swallowFailures))
+            ->afterCommit()
+            ->onConnection($connection);
     }
 
-    /**
-     * Build the attribute array for the activity record.
-     *
-     * Context (creator, tenant) is resolved eagerly here,
-     * because Auth/Request won't be available inside queued closures.
-     */
-    protected function toActivityAttributes(): array
+    protected function shouldLogTenant(): bool
+    {
+        return !$this->withoutTenant;
+    }
+
+    protected function target(): ?Model
+    {
+        return null;
+    }
+
+    protected function targetParameters(): array
+    {
+        return [];
+    }
+
+    protected function parameters(): array
+    {
+        return [];
+    }
+
+    protected function toActivityAttributes(Model $activity): array
     {
         $context = app(ActivityContextProvider::class);
-
-        $creatorColumn = config('kolaybi.activity-log.columns.creator', 'creator_id');
+        $creator = $this->creatorOverridden ? $this->creatorOverride : $context->creator();
+        $tenantId = $this->shouldLogTenant() ? $context->tenantId() : null;
+        $timestamp = $activity->freshTimestampString();
         $tenantColumn = config('kolaybi.activity-log.columns.tenant', 'tenant_id');
 
         return [
-            $creatorColumn => $context->creatorId(),
-            $tenantColumn  => $this->shouldLogTenant() ? $context->tenantId() : null,
-            'type'         => static::class,
-            'group'        => static::GROUP->value,
-            'parameters'   => $this->parameters(),
+            $activity->getKeyName()         => $activity->newUniqueId(),
+            $activity->getCreatedAtColumn() => $timestamp,
+            $activity->getUpdatedAtColumn() => $timestamp,
+            $tenantColumn                   => null === $tenantId ? null : (string) $tenantId,
+            ...$this->morphAttributes('creator', $this->ensureActor($creator)),
+            'group' => static::GROUP->value,
+            'type'  => static::class,
+            ...$this->morphAttributes('subject', $this->subject()),
+            ...$this->morphAttributes('target', $this->target()),
+            'parameters' => $this->groupedParameters(),
         ];
     }
 
-    /**
-     * The queue connection to use for dispatching.
-     */
-    protected function queueConnection(): string
+    private function ensureActor(?Model $creator): ?Model
     {
-        return config('kolaybi.activity-log.queue.connection', 'sync');
+        if (null !== $creator && !$creator instanceof ActivityActor) {
+            throw new CreatorIsNotAnActorException(static::class, $creator::class);
+        }
+
+        return $creator;
     }
 
-    /**
-     * Fluent static factory.
-     */
+    private function groupedParameters(): array
+    {
+        $groups = [
+            'subject' => $this->subjectParameters(),
+            'target'  => $this->targetParameters(),
+            'details' => $this->parameters(),
+        ];
+
+        $keys = array_merge(...array_map(array_keys(...), array_values($groups)));
+        $duplicates = array_values(array_unique(array_diff_assoc($keys, array_unique($keys))));
+        $reserved = array_values(array_intersect($keys, self::RESERVED_PARAMETERS));
+
+        if ([] !== $duplicates) {
+            throw new DuplicateParameterKeysException(static::class, $duplicates);
+        }
+
+        if ([] !== $reserved) {
+            throw new ReservedParameterKeysException(static::class, $reserved);
+        }
+
+        return $groups;
+    }
+
+    private function morphAttributes(string $name, ?Model $model): array
+    {
+        if (null !== $model && in_array($model->getKey(), [null, ''], true)) {
+            throw new UnsavedRecordException(static::class, $name, $model::class);
+        }
+
+        return [
+            "{$name}_type" => $model?->getMorphClass(),
+            "{$name}_id"   => null === $model ? null : (string) $model->getKey(),
+        ];
+    }
+
     public static function with(mixed ...$args): static
     {
         return new static(...$args);
     }
 
-    /**
-     * Persist the activity record.
-     *
-     * @param class-string $modelClass
-     */
-    protected static function createRecord(string $modelClass, array $attributes): void
+    protected static function persist(string $modelClass, array $attributes, bool $swallowFailures): void
     {
-        $modelClass::create($attributes);
+        try {
+            $modelClass::create($attributes);
+        } catch (Throwable $exception) {
+            if ($exception instanceof UniqueConstraintViolationException) {
+                return;
+            }
+
+            throw_unless($swallowFailures, $exception);
+
+            report($exception);
+        }
     }
 
-    /**
-     * Attributes to be used in the translation replacements.
-     */
-    abstract protected function parameters(): array;
+    abstract protected function subject(): Model;
+
+    abstract protected function subjectParameters(): array;
 }
