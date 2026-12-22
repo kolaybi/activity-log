@@ -86,3 +86,17 @@ it('ships the creator labels', function () {
         ->and(__('activity-log::actors.deleted'))->toBe('Deleted user')
         ->and(__('activity-log::actors.system', locale: 'tr'))->toBe('Sistem');
 });
+
+it('resolves the contracts once per request or job', function (string $contract) {
+    $first = app($contract);
+
+    expect(app($contract))->toBe($first);
+
+    app()->forgetScopedInstances();
+
+    expect(app($contract))->not->toBe($first);
+})->with([
+    'context provider'   => [ActivityContextProvider::class],
+    'parameter resolver' => [ActivityParameterResolver::class],
+    'visibility'         => [ActivityVisibility::class],
+]);

@@ -16,19 +16,19 @@ class ActivityLogServiceProvider extends ServiceProvider
     {
         $this->mergeConfigFrom(__DIR__ . '/../config/activity-log.php', 'kolaybi.activity-log');
 
-        $this->app->singleton(ActivityContextProvider::class, function () {
+        $this->app->scoped(ActivityContextProvider::class, function () {
             $class = config('kolaybi.activity-log.context_provider');
 
             return $class ? $this->app->make($class) : new NullContextProvider();
         });
 
-        $this->app->singleton(ActivityParameterResolver::class, function () {
+        $this->app->scoped(ActivityParameterResolver::class, function () {
             $class = config('kolaybi.activity-log.parameter_resolver');
 
             return $class ? $this->app->make($class) : new NullParameterResolver();
         });
 
-        $this->app->singleton(ActivityVisibility::class, function () {
+        $this->app->scoped(ActivityVisibility::class, function () {
             $class = config('kolaybi.activity-log.visibility');
 
             return $class ? $this->app->make($class) : new NullVisibility();
