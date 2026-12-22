@@ -83,11 +83,11 @@ abstract class AbstractActivity
             $activity->getCreatedAtColumn() => $timestamp,
             $activity->getUpdatedAtColumn() => $timestamp,
             $tenantColumn                   => null === $tenantId ? null : (string) $tenantId,
-            ...self::morphAttributes('creator', $this->ensureActor($creator)),
+            ...$this->morphAttributes('creator', $this->ensureActor($creator)),
             'group' => static::GROUP->value,
             'type'  => static::class,
-            ...self::morphAttributes('subject', $this->subject()),
-            ...self::morphAttributes('target', $this->target()),
+            ...$this->morphAttributes('subject', $this->subject()),
+            ...$this->morphAttributes('target', $this->target()),
             'parameters' => $this->groupedParameters(),
         ];
     }
@@ -124,6 +124,18 @@ abstract class AbstractActivity
         return $groups;
     }
 
+    private function morphAttributes(string $name, ?Model $model): array
+    {
+        if (null !== $model && in_array($model->getKey(), [null, ''], true)) {
+            throw InvalidActivityException::unsavedRecord(static::class, $name, $model::class);
+        }
+
+        return [
+            "{$name}_type" => $model?->getMorphClass(),
+            "{$name}_id"   => null === $model ? null : (string) $model->getKey(),
+        ];
+    }
+
     public static function with(mixed ...$args): static
     {
         return new static(...$args);
@@ -142,14 +154,6 @@ abstract class AbstractActivity
 
             report($exception);
         }
-    }
-
-    private static function morphAttributes(string $name, ?Model $model): array
-    {
-        return [
-            "{$name}_type" => $model?->getMorphClass(),
-            "{$name}_id"   => null === $model ? null : (string) $model->getKey(),
-        ];
     }
 
     abstract protected function subject(): Model;

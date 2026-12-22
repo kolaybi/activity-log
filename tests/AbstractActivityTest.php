@@ -225,3 +225,23 @@ it('swallows failures on the default queue connection when none is configured', 
 
     Exceptions::assertReported(QueryException::class);
 });
+
+it('rejects an unsaved subject', function () {
+    TestPostPublishedActivity::with(new TestPost(['title' => 'Draft']))->log();
+})->throws(InvalidActivityException::class);
+
+it('rejects an unsaved target', function () {
+    TestPostTaggedActivity::with($this->post, new TestTag(['name' => 'Draft']), TestStatus::ACTIVE)->log();
+})->throws(InvalidActivityException::class);
+
+it('accepts a subject that was deleted before logging', function () {
+    $this->post->delete();
+
+    TestPostPublishedActivity::with($this->post)->log();
+
+    expect(Activity::sole()->subject_id)->toBe((string) $this->post->id);
+});
+
+it('rejects an unsaved creator', function () {
+    TestPostPublishedActivity::with($this->post)->by(new TestUser(['name' => 'Ghost']))->log();
+})->throws(InvalidActivityException::class);

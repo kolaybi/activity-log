@@ -11,6 +11,11 @@ final class InvalidActivityException extends LogicException
         return new self("{$activityClass}: creator {$creatorClass} must implement ActivityActor.");
     }
 
+    public static function unsavedRecord(string $activityClass, string $role, string $modelClass): self
+    {
+        return new self("{$activityClass}: {$role} {$modelClass} has no key; save it before logging.");
+    }
+
     public static function duplicateParameters(string $activityClass, array $keys): self
     {
         return new self("{$activityClass}: parameter keys repeated across groups: " . implode(', ', $keys) . '.');
